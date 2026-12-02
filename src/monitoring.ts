@@ -1,7 +1,9 @@
 import { categorize, investigationAreas } from './diagnostics.js';
 import { IntegrationError } from './errors.js';
 import type { SAPIntegrationSuiteClient } from './sap/client.js';
-import type { SearchInput } from './sap/adapter.js';
+import type { Message, SearchInput } from './sap/adapter.js';
+
+const MAX_MESSAGES = 500;
 
 export class MonitoringService {
   constructor(
@@ -32,24 +34,82 @@ export class MonitoringService {
     const endTime = input.endTime ?? new Date(this.now()).toISOString();
     const startTime =
       input.startTime ?? new Date(Date.parse(endTime) - 86400000).toISOString();
-    const result = await this.search({ startTime, endTime, limit: 500 });
+    const exact = await this.exactCounts(startTime, endTime);
+    if (exact) {
+      // Counts are exact; rank failing flows from failed messages only so the
+      // ranking is not crowded out by successful traffic.
+      const failedSample = await this.search({
+        startTime,
+        endTime,
+        status: 'FAILED',
+        limit: MAX_MESSAGES,
+      });
+      return this.healthResult(startTime, endTime, exact, {
+        countSource: 'odata_count',
+        truncated: false,
+        ranking: failedSample,
+      });
+    }
+    const sample = await this.search({
+      startTime,
+      endTime,
+      limit: MAX_MESSAGES,
+    });
     const counts = { completed: 0, failed: 0, processing: 0, other: 0 };
-    const failures = new Map<string, number>();
-    for (const m of result.messages) {
+    for (const m of sample.messages) {
       if (m.status === 'COMPLETED') counts.completed++;
-      else if (m.status === 'FAILED') {
-        counts.failed++;
-        const flow = m.integrationFlow ?? 'UNKNOWN';
-        failures.set(flow, (failures.get(flow) ?? 0) + 1);
-      } else if (m.status === 'PROCESSING') counts.processing++;
+      else if (m.status === 'FAILED') counts.failed++;
+      else if (m.status === 'PROCESSING') counts.processing++;
       else counts.other++;
     }
-    const total = result.messages.length;
+    return this.healthResult(
+      startTime,
+      endTime,
+      { total: sample.messages.length, ...counts },
+      { countSource: 'sample', truncated: sample.truncated, ranking: sample },
+    );
+  }
+  private async exactCounts(startTime: string, endTime: string) {
+    const window = { startTime, endTime };
+    const total = await this.client.countMessages(window);
+    if (total === undefined) return undefined;
+    const by = async (status: 'COMPLETED' | 'FAILED' | 'PROCESSING') =>
+      (await this.client.countMessages({ ...window, status })) ?? 0;
+    const completed = await by('COMPLETED');
+    const failed = await by('FAILED');
+    const processing = await by('PROCESSING');
+    // Counts are separate requests; clamp in case traffic moved between them.
+    const other = Math.max(0, total - completed - failed - processing);
+    return { total, completed, failed, processing, other };
+  }
+  private healthResult(
+    startTime: string,
+    endTime: string,
+    counts: {
+      total: number;
+      completed: number;
+      failed: number;
+      processing: number;
+      other: number;
+    },
+    source: {
+      countSource: 'odata_count' | 'sample';
+      truncated: boolean;
+      ranking: { messages: Message[]; truncated: boolean };
+    },
+  ) {
+    const failures = new Map<string, number>();
+    for (const m of source.ranking.messages)
+      if (m.status === 'FAILED') {
+        const flow = m.integrationFlow ?? 'UNKNOWN';
+        failures.set(flow, (failures.get(flow) ?? 0) + 1);
+      }
+    const { total, ...rest } = counts;
     return {
       startTime,
       endTime,
       totalMessages: total,
-      ...counts,
+      ...rest,
       successPercentage: total ? (counts.completed / total) * 100 : 0,
       failurePercentage: total ? (counts.failed / total) * 100 : 0,
       integrationsWithMostFailures: [...failures]
@@ -61,9 +121,13 @@ export class MonitoringService {
         ),
       commonErrorCategories: [],
       errorCategoriesAvailable: false,
-      truncated: result.truncated,
-      scope: result.truncated ? 'bounded_sample' : 'complete_window',
-      maxMessages: 500,
+      countSource: source.countSource,
+      truncated: source.truncated,
+      scope: source.truncated ? 'bounded_sample' : 'complete_window',
+      failureRankingScope: source.ranking.truncated
+        ? 'bounded_sample'
+        : 'complete_window',
+      maxMessages: MAX_MESSAGES,
     };
   }
   async analyze(messageId: string) {

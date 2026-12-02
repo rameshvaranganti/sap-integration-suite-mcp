@@ -159,7 +159,7 @@ export function createServer(
   );
   register(
     'summarize_integration_health',
-    'Calculate statistics from up to 500 messages; defaults to the past 24 hours. Check truncation.',
+    'Calculate message statistics for a window (default: past 24 hours). Uses exact OData $count totals when the tenant supports them (countSource=odata_count), otherwise a sample of up to 500 messages (countSource=sample; check truncated). Failure ranking uses up to 500 failed messages; check failureRankingScope.',
     windowSchema,
     (input) => service.health(input),
   );

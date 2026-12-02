@@ -68,6 +68,81 @@ describe('SAP monitoring HTTP adapter', () => {
     expect((await client.getMessageDetails('ABC123')).messageId).toBe('ABC123');
     expect(fetcher).toHaveBeenCalledTimes(4);
   });
+  it('reports AUTHENTICATION when refreshed credentials are also rejected', async () => {
+    const { fetcher, client } = fixture();
+    fetcher
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(json({}, 401))
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(json({}, 401));
+    await expect(client.getMessageDetails('ABC123')).rejects.toMatchObject({
+      code: 'AUTHENTICATION',
+      status: 401,
+      correlationId: expect.any(String),
+    });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+  it('retries token-endpoint network failures with a correlation ID', async () => {
+    const { fetcher, client, delay } = fixture();
+    fetcher
+      .mockRejectedValueOnce(new Error('ECONNRESET'))
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(json({ d: message() }));
+    expect((await client.getMessageDetails('ABC123')).messageId).toBe('ABC123');
+    expect(delay).toHaveBeenCalledTimes(1);
+  });
+  it('attaches a correlation ID when token acquisition keeps failing', async () => {
+    const { fetcher, client } = fixture();
+    fetcher.mockRejectedValue(new Error('ECONNREFUSED'));
+    await expect(client.getMessageDetails('ABC123')).rejects.toMatchObject({
+      code: 'CONNECTIVITY',
+      correlationId: expect.any(String),
+    });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+  it('does not retry rejected client credentials', async () => {
+    const { fetcher, client, delay } = fixture();
+    fetcher.mockResolvedValueOnce(json({ error: 'invalid_client' }, 401));
+    await expect(client.getMessageDetails('ABC123')).rejects.toMatchObject({
+      code: 'AUTHENTICATION',
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(delay).not.toHaveBeenCalled();
+  });
+  it('counts messages with the same filters as search', async () => {
+    const { fetcher, client } = fixture();
+    fetcher
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(new Response('42\n'));
+    expect(
+      await client.countMessages({
+        status: 'FAILED',
+        integrationFlow: 'FLOW',
+      }),
+    ).toBe(42);
+    const url = fetcher.mock.calls[1]![0] as URL;
+    expect(url.pathname).toBe('/api/v1/MessageProcessingLogs/$count');
+    expect(url.searchParams.get('$filter')).toBe(
+      "Status eq 'FAILED' and IntegrationFlowName eq 'FLOW'",
+    );
+    expect(url.searchParams.has('$top')).toBe(false);
+  });
+  it('returns undefined when $count is unsupported', async () => {
+    const { fetcher, client } = fixture();
+    fetcher
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(json({}, 405));
+    expect(await client.countMessages({})).toBeUndefined();
+  });
+  it('rejects a non-numeric count', async () => {
+    const { fetcher, client } = fixture();
+    fetcher
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(new Response('<html>login</html>'));
+    await expect(client.countMessages({})).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE',
+    });
+  });
   it('retries safe transient failures', async () => {
     const { fetcher, client, delay } = fixture();
     fetcher

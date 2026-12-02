@@ -11,6 +11,7 @@ The adapter reads these API resources:
 | Purpose         | GET path relative to `/api/v1/`                                  |
 | --------------- | ---------------------------------------------------------------- |
 | Message search  | `MessageProcessingLogs`                                          |
+| Message counts  | `MessageProcessingLogs/$count` (optional; used for exact health) |
 | Message details | `MessageProcessingLogs('<MessageGuid>')`                         |
 | Diagnostic text | `MessageProcessingLogs('<MessageGuid>')/ErrorInformation/$value` |
 | Runtime status  | `IntegrationRuntimeArtifacts('<Id>')`                            |
