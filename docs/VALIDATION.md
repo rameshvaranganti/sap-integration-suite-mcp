@@ -1,18 +1,20 @@
 # Validation status and release checklist
 
-Local validation on 2026-10-02 used Node.js v24.21.0. Dependencies are installed, and the repository contains a resolved, committed `package-lock.json` consistent with `package.json`.
+Local validation on 2026-12-01 used Node.js v22.23.5 (the project targets Node.js 24 LTS; all checks also passed on 22). Dependencies were installed with `npm ci` from the committed `package-lock.json`.
 
-| Check                | Result                                                                                                     |
-| -------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `npm run format`     | Passed                                                                                                     |
-| `npm run lint`       | Passed                                                                                                     |
-| `npm run typecheck`  | Passed                                                                                                     |
-| `npm test`           | Passed: 56 tests across 6 test files                                                                       |
-| `npm run build`      | Passed                                                                                                     |
-| Lockfile validation  | Passed: valid JSON, matching package metadata and 273 resolved dependency entries; unchanged from Git HEAD |
-| HTTP health endpoint | Confirmed locally by the project maintainer; mocked HTTP tests also pass                                   |
+| Check                             | Result                                                                                                                                                           |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run format`                  | Passed                                                                                                                                                           |
+| `npm run lint`                    | Passed                                                                                                                                                           |
+| `npm run typecheck`               | Passed                                                                                                                                                           |
+| `npm test`                        | Passed: 78 tests across 7 test files                                                                                                                             |
+| `npm run test:coverage`           | Passed: 94.0% lines, 85.8% branches, 96.7% functions                                                                                                             |
+| `node scripts/verify-offline.mjs` | Passed: 34 dependency-free behavior checks                                                                                                                       |
+| `npm run build`                   | Passed                                                                                                                                                           |
+| Lockfile validation               | Passed: `npm ci` installed cleanly; lockfile unchanged                                                                                                           |
+| HTTP smoke test                   | Built server started on a non-default port; `/health`, `initialize`, `tools/list` (8 tools) and a tool call returning a normalized error all behaved as expected |
 
-Tests mock SAP responses and require no SAP credentials. These results cover local checks, including MCP tool discovery and HTTP access boundaries. They do not establish real-tenant compatibility, Docker deployment validation or a successful GitHub Actions run. Coverage was not measured in this validation run.
+Tests mock SAP responses and require no SAP credentials. These results cover local checks, including MCP tool discovery and HTTP access boundaries. They do not establish real-tenant compatibility, Docker deployment validation or a successful GitHub Actions run. Exact `$count` health statistics are verified only against mocked responses; confirm `MessageProcessingLogs/$count` on a real tenant.
 
 ## Reproducing local validation
 
