@@ -42,10 +42,10 @@ flowchart TD
 | `get_error_details`            | messageId                                                                             | Sanitized error text and deterministic classification, or unavailable result             |
 | `get_iflow_status`             | integrationFlow                                                                       | Runtime artifact status, or unavailable result                                           |
 | `get_recent_failures`          | minutes (default 60), optional integrationFlow, limit                                 | Failed messages within a calculated UTC window                                           |
-| `summarize_integration_health` | Optional startTime, endTime                                                           | Counts, percentages, failure ranking and sample scope                                    |
+| `summarize_integration_health` | Optional startTime, endTime                                                           | Exact or sampled counts, percentages, failure ranking                                    |
 | `analyze_failure`              | messageId                                                                             | Message, timestamps, runtime status, diagnostics, classification and investigation areas |
 
-Limits default to 100, maximum 500. Recent windows are 1–10080 minutes. Times must be ISO 8601 with timezone; time windows filter message start time. Health defaults to the past 24 hours and caps retrieval at 500 messages. Inspect `truncated` and `scope`: a bounded sample is not a tenant-wide total. Unknown statuses are counted as `other`; empty windows return zero percentages. Error categories are unavailable in bulk health because this adapter does not fetch per-message diagnostic text in that operation.
+Limits default to 100, maximum 500. Recent windows are 1–10080 minutes. Times must be ISO 8601 with timezone; time windows filter message start time. Health defaults to the past 24 hours. When the tenant supports OData `$count`, totals and status counts are exact (`countSource: "odata_count"`) and the failure ranking is built from up to 500 failed messages (`failureRankingScope`). Otherwise it falls back to the 500 most recent messages (`countSource: "sample"`); inspect `truncated` and `scope`, because a bounded sample is not a tenant-wide total. Unknown statuses are counted as `other`; empty windows return zero percentages. Error categories are unavailable in bulk health because this adapter does not fetch per-message diagnostic text in that operation.
 
 The classifier supports AUTHENTICATION, AUTHORIZATION, HTTP_4XX, HTTP_5XX, TIMEOUT, CONNECTIVITY, SFTP, CERTIFICATE, MAPPING, TRANSFORMATION, PAYLOAD_VALIDATION, RATE_LIMIT, OAUTH and UNKNOWN. Confidence is conservative and evidence contains deterministic indicators. Investigation suggestions are not proven root causes.
 
@@ -63,18 +63,18 @@ HTTP checks exact Host and Origin allowlists and supports a separate bearer cred
 
 Use Node.js 24 LTS, npm, your SAP tenant's HTTPS management API URL, and a least-privilege OAuth technical client. Confirm API permissions and token endpoint with your SAP administrator. Exact role collections and scopes vary; see [SAP setup](docs/SAP_SETUP.md), [SAP monitoring API](https://api.sap.com/api/MessageProcessingLogs/overview) and [official SAP documentation](https://help.sap.com/docs/integration-suite).
 
-| Variable                          | Meaning / default                                                             |
-| --------------------------------- | ----------------------------------------------------------------------------- |
-| SAP_BASE_URL                      | Tenant origin or `/api/v1` root; required HTTPS                               |
-| SAP_TOKEN_URL                     | OAuth token endpoint; required HTTPS                                          |
-| SAP_CLIENT_ID / SAP_CLIENT_SECRET | Required technical-client credentials                                         |
-| SAP_AUTH_MODE                     | `oauth2` only                                                                 |
-| SAP_REQUEST_TIMEOUT_MS            | Per-request timeout, default 30000, range 100–120000                          |
-| MCP_PORT / MCP_HOST               | 3000 / 127.0.0.1                                                              |
-| MCP_HTTP_TOKEN                    | Independent MCP bearer token; at least 32 characters for remote binds         |
-| MCP_ALLOWED_HOSTS                 | Comma-separated exact Host authorities; default localhost:3000,127.0.0.1:3000 |
-| MCP_ALLOWED_ORIGINS               | Comma-separated exact Origin URLs; default rejects browser Origins            |
-| LOG_LEVEL                         | debug, info, warn, error or silent; default info                              |
+| Variable                          | Meaning / default                                                                     |
+| --------------------------------- | ------------------------------------------------------------------------------------- |
+| SAP_BASE_URL                      | Tenant origin or `/api/v1` root; required HTTPS                                       |
+| SAP_TOKEN_URL                     | OAuth token endpoint; required HTTPS                                                  |
+| SAP_CLIENT_ID / SAP_CLIENT_SECRET | Required technical-client credentials                                                 |
+| SAP_AUTH_MODE                     | `oauth2` only                                                                         |
+| SAP_REQUEST_TIMEOUT_MS            | Per-request timeout, default 30000, range 100–120000                                  |
+| MCP_PORT / MCP_HOST               | 3000 / 127.0.0.1                                                                      |
+| MCP_HTTP_TOKEN                    | Independent MCP bearer token; at least 32 characters for remote binds                 |
+| MCP_ALLOWED_HOSTS                 | Comma-separated exact Host authorities; default localhost:MCP_PORT,127.0.0.1:MCP_PORT |
+| MCP_ALLOWED_ORIGINS               | Comma-separated exact Origin URLs; default rejects browser Origins                    |
+| LOG_LEVEL                         | debug, info, warn, error or silent; default info                                      |
 
 The built-in logger emits operation information at info/debug and suppresses it at warn/error/silent. Startup failures use a generic stderr error. Health reports process liveness, not credential validity or SAP connectivity.
 
@@ -157,10 +157,10 @@ Use your intended timezone when asking about “today”; tools require explicit
 | OAuth failure                    | Verify token URL, client credentials and `client_secret_basic` support with your administrator             |
 | SAP 403                          | Verify read permissions against current SAP documentation                                                  |
 | Runtime/error result unavailable | Confirm API resource, message/artifact ID and tenant availability                                          |
-| HTTP 401/403                     | Check the separate MCP token, exact Host authority and allowed Origin                                      |
+| HTTP 401/403                     | Check the separate MCP token, exact Host authority (it must include the port) and allowed Origin           |
 | Timeout                          | Check network/proxy reachability; set server and client timeouts appropriately                             |
 | Empty failure list               | Verify time window, retention and the tenant status vocabulary (`FAILED` versus API-specific alternatives) |
-| Sample health statistics         | Narrow the window; inspect `truncated` rather than interpreting it as total tenant health                  |
+| Sample health statistics         | `countSource: sample` means `$count` is unavailable; narrow the window and inspect `truncated`             |
 
 API assumptions and required tenant checks are documented in [SAP_SETUP.md](docs/SAP_SETUP.md). Do not post production logs or credentials when reporting issues.
 

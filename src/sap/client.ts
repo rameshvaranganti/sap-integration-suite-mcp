@@ -7,6 +7,7 @@ import { Logger } from '../logger.js';
 import { safeNextUrl, Sanitizer, trustedUrl } from '../security.js';
 import {
   entity,
+  filter,
   identifier,
   normalizeMessage,
   page,
@@ -61,8 +62,10 @@ export class SAPIntegrationSuiteClient {
     const started = Date.now();
     let refreshed = false;
     for (let attempt = 0; attempt < 4; attempt++) {
-      const token = await this.auth.getToken();
       try {
+        // Inside the try so token-endpoint network failures are retried and
+        // carry the same correlation ID as the SAP request.
+        const token = await this.auth.getToken();
         const { response, text } = await fetchText(
           this.fetcher,
           url,
@@ -82,7 +85,14 @@ export class SAPIntegrationSuiteClient {
           durationMs: Date.now() - started,
           correlationId,
         });
-        if (response.status === 401 && !refreshed) {
+        if (response.status === 401) {
+          if (refreshed)
+            throw new IntegrationError(
+              'AUTHENTICATION',
+              'SAP rejected refreshed credentials',
+              401,
+              correlationId,
+            );
           this.auth.invalidate(token);
           refreshed = true;
           continue;
@@ -179,6 +189,39 @@ export class SAPIntegrationSuiteClient {
       truncated = true;
     }
     return { messages, truncated };
+  }
+  /**
+   * Exact number of messages matching the filters, via OData `$count`.
+   * Returns undefined when the tenant does not support `$count` on this
+   * collection, so callers can fall back to a bounded sample.
+   */
+  async countMessages(
+    input: Omit<SearchInput, 'limit'>,
+  ): Promise<number | undefined> {
+    const params = new URLSearchParams();
+    const expression = filter(searchSchema.parse({ ...input, limit: 1 }));
+    if (expression) params.set('$filter', expression);
+    try {
+      const text = (await this.request(
+        this.url(paths.count, params),
+        'messages.count',
+        true,
+      )) as string;
+      const value = Number(text.trim());
+      if (!Number.isSafeInteger(value) || value < 0)
+        throw new IntegrationError(
+          'INVALID_RESPONSE',
+          'SAP returned an invalid message count',
+        );
+      return value;
+    } catch (error) {
+      if (
+        error instanceof IntegrationError &&
+        [400, 404, 405, 501].includes(error.status ?? 0)
+      )
+        return undefined;
+      throw error;
+    }
   }
   async getMessageDetails(id: string) {
     identifier.parse(id);

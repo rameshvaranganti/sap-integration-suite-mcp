@@ -17,7 +17,8 @@ const schema = z.object({
   MCP_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   MCP_HOST: z.string().default('127.0.0.1'),
   MCP_HTTP_TOKEN: z.string().default(''),
-  MCP_ALLOWED_HOSTS: z.string().default('localhost:3000,127.0.0.1:3000'),
+  // Empty means "derive from MCP_PORT" so changing only the port keeps working.
+  MCP_ALLOWED_HOSTS: z.string().default(''),
   MCP_ALLOWED_ORIGINS: z.string().default(''),
   LOG_LEVEL: z
     .enum(['debug', 'info', 'warn', 'error', 'silent'])
@@ -41,5 +42,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       'CONFIGURATION',
       'Non-loopback HTTP binds require MCP_HTTP_TOKEN with at least 32 characters',
     );
-  return result.data;
+  const config = result.data;
+  if (!config.MCP_ALLOWED_HOSTS.trim())
+    config.MCP_ALLOWED_HOSTS = defaultAllowedHosts(config.MCP_PORT);
+  return config;
+}
+export function defaultAllowedHosts(port: number): string {
+  return `localhost:${port},127.0.0.1:${port}`;
 }

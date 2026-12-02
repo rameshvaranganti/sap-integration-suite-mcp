@@ -8,6 +8,7 @@ import type { Sanitizer } from '../security.js';
 // https://help.sap.com/docs/cloud-integration/sap-cloud-integration/query-options
 export const paths = {
   messages: 'MessageProcessingLogs',
+  count: 'MessageProcessingLogs/$count',
   message: (id: string) => `MessageProcessingLogs('${encodeURIComponent(id)}')`,
   error: (id: string) =>
     `MessageProcessingLogs('${encodeURIComponent(id)}')/ErrorInformation/$value`,
@@ -127,7 +128,7 @@ export function normalizeMessage(
     correlationId: text(data.CorrelationId),
   };
 }
-export function query(input: SearchInput): URLSearchParams {
+export function filter(input: SearchInput): string | undefined {
   const filters: string[] = [];
   for (const [field, value] of [
     ['Status', input.status],
@@ -144,6 +145,9 @@ export function query(input: SearchInput): URLSearchParams {
     filters.push(
       `LogStart le datetime'${new Date(input.endTime).toISOString().replace('Z', '')}'`,
     );
+  return filters.length ? filters.join(' and ') : undefined;
+}
+export function query(input: SearchInput): URLSearchParams {
   const params = new URLSearchParams({
     $format: 'json',
     $top: String(input.limit),
@@ -151,6 +155,7 @@ export function query(input: SearchInput): URLSearchParams {
     $select:
       'MessageGuid,IntegrationFlowName,Status,LogStart,LogEnd,CorrelationId',
   });
-  if (filters.length) params.set('$filter', filters.join(' and '));
+  const expression = filter(input);
+  if (expression) params.set('$filter', expression);
   return params;
 }

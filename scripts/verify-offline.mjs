@@ -125,6 +125,8 @@ try {
   passed++;
   const service = new MonitoringService(
     {
+      // Tenant without $count support: health falls back to a bounded sample.
+      countMessages: async () => undefined,
       searchMessages: async () => ({
         messages: [
           { messageId: 'A', status: 'COMPLETED' },
@@ -142,6 +144,7 @@ try {
   check(() => assert.equal(health.failurePercentage, 50));
   check(() => assert.equal(health.successPercentage, 25));
   check(() => assert.equal(health.scope, 'bounded_sample'));
+  check(() => assert.equal(health.countSource, 'sample'));
   check(() =>
     assert.deepEqual(health.integrationsWithMostFailures, [
       { integrationFlow: 'FLOW', failed: 2 },
